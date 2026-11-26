@@ -2400,7 +2400,13 @@ export default function App() {
         onUpdateBodyMetrics={(m) => {
           setState((prev) => {
             if (!prev) return null;
-            const updated = { ...prev.bodyMetrics, ...m };
+            const normalizedPatch: Partial<AppState['bodyMetrics']> = {
+              ...(m.weight !== undefined ? { weight: String(m.weight).replace(',', '.') } : {}),
+              ...(m.height !== undefined ? { height: String(m.height).replace(',', '.') } : {}),
+              ...(m.fm !== undefined ? { fm: String(m.fm).replace(',', '.') } : {}),
+              ...(m.ffm !== undefined ? { ffm: String(m.ffm).replace(',', '.') } : {})
+            };
+            const updated = { ...prev.bodyMetrics, ...normalizedPatch };
             const hist = [...prev.bodyMetricsHistory];
             const todayStr = getTodayStr();
             const now = Date.now();
@@ -2408,24 +2414,63 @@ export default function App() {
             const existingIndex = hist.findIndex(h => h.date === todayStr);
             const ex = existingIndex >= 0 ? hist[existingIndex] : null;
 
-            const entry: BodyMetricHistoryEntry = {
-              date: todayStr,
-              weight: m.weight !== undefined ? m.weight : (ex?.weight ?? ''),
-              height: m.height !== undefined ? m.height : (ex?.height ?? prev.bodyMetrics.height),
-              fm: m.fm !== undefined ? m.fm : (ex?.fm ?? ''),
-              ffm: m.ffm !== undefined ? m.ffm : (ex?.ffm ?? ''),
-              createdAt: now
-            };
+            const candidateWeight =
+              normalizedPatch.weight !== undefined
+                ? normalizedPatch.weight
+                : (ex?.weight ?? prev.bodyMetrics.weight);
+            const parsedWeight = parseFloat(String(candidateWeight).replace(',', '.'));
 
-            if (existingIndex >= 0) {
-              hist[existingIndex] = { ...hist[existingIndex], ...entry, createdAt: entry.createdAt };
-            } else {
-              hist.unshift(entry);
+            if (!isNaN(parsedWeight) && parsedWeight > 0) {
+              const entry: BodyMetricHistoryEntry = {
+                date: todayStr,
+                weight: candidateWeight,
+                height: normalizedPatch.height !== undefined ? normalizedPatch.height : (ex?.height ?? prev.bodyMetrics.height),
+                fm: normalizedPatch.fm !== undefined ? normalizedPatch.fm : (ex?.fm ?? ''),
+                ffm: normalizedPatch.ffm !== undefined ? normalizedPatch.ffm : (ex?.ffm ?? ''),
+                createdAt: now
+              };
+
+              if (existingIndex >= 0) {
+                hist[existingIndex] = { ...hist[existingIndex], ...entry, createdAt: entry.createdAt };
+              } else {
+                hist.unshift(entry);
+              }
+
+              hist.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             }
 
-            hist.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
             const next = { ...prev, bodyMetrics: updated, bodyMetricsHistory: hist };
+            saveGymState(next).catch(console.warn);
+            return next;
+          });
+        }}
+        onDeleteBodyMetricEntry={(index) => {
+          setState((prev) => {
+            if (!prev) return null;
+            if (index < 0 || index >= prev.bodyMetricsHistory.length) return prev;
+            const nextHistory = prev.bodyMetricsHistory.filter((_, i) => i !== index);
+            let nextBodyMetrics = prev.bodyMetrics;
+
+            if (index === 0) {
+              const latestValid = nextHistory.find((entry) => {
+                const w = parseFloat(String(entry.weight).replace(',', '.'));
+                return !isNaN(w) && w > 0;
+              });
+              if (latestValid) {
+                nextBodyMetrics = {
+                  weight: latestValid.weight ?? '',
+                  height: latestValid.height ?? prev.bodyMetrics.height,
+                  fm: latestValid.fm ?? '',
+                  ffm: latestValid.ffm ?? ''
+                };
+              }
+            }
+
+            const next = {
+              ...prev,
+              bodyMetrics: nextBodyMetrics,
+              bodyMetricsHistory: nextHistory
+            };
             saveGymState(next).catch(console.warn);
             return next;
           });
@@ -2494,42 +2539,51 @@ export default function App() {
         isOpen={Boolean(biaModalData)}
         data={biaModalData}
         onConfirm={async (confirmed) => {
+          const normWeight = String(confirmed.weight ?? '').replace(',', '.');
+          const normHeight = String(confirmed.height ?? '').replace(',', '.');
+          const normFm = String(confirmed.fm ?? '').replace(',', '.');
+          const normFfm = String(confirmed.ffm ?? '').replace(',', '.');
+          const parsedWeight = parseFloat(normWeight);
+          const isValidWeight = !isNaN(parsedWeight) && parsedWeight > 0;
+
           setState((prev) => {
             if (!prev) return null;
             const nextMetrics = {
-              weight: confirmed.weight,
-              height: confirmed.height || prev.bodyMetrics.height,
-              fm: confirmed.fm,
-              ffm: confirmed.ffm
+              weight: normWeight,
+              height: normHeight || prev.bodyMetrics.height,
+              fm: normFm,
+              ffm: normFfm
             };
             const hist = [...prev.bodyMetricsHistory];
             const dateStr = confirmed.date || getTodayStr();
             const now = Date.now();
 
-            const entry: BodyMetricHistoryEntry = {
-              date: dateStr,
-              weight: confirmed.weight,
-              height: confirmed.height || prev.bodyMetrics.height,
-              fm: confirmed.fm,
-              ffm: confirmed.ffm,
-              createdAt: now
-            };
+            if (isValidWeight) {
+              const entry: BodyMetricHistoryEntry = {
+                date: dateStr,
+                weight: normWeight,
+                height: normHeight || prev.bodyMetrics.height,
+                fm: normFm,
+                ffm: normFfm,
+                createdAt: now
+              };
 
-            const existingIndex = hist.findIndex(h => h.date === entry.date);
-            if (existingIndex >= 0) {
-              hist[existingIndex] = { ...hist[existingIndex], ...entry, createdAt: entry.createdAt };
-            } else {
-              hist.unshift(entry);
+              const existingIndex = hist.findIndex(h => h.date === entry.date);
+              if (existingIndex >= 0) {
+                hist[existingIndex] = { ...hist[existingIndex], ...entry, createdAt: entry.createdAt };
+              } else {
+                hist.unshift(entry);
+              }
+
+              hist.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             }
-
-            hist.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
             const next = { ...prev, bodyMetrics: nextMetrics, bodyMetricsHistory: hist };
             saveGymState(next).catch(console.warn);
             return next;
           });
           setBiaModalData(null);
-          showToast('Referto BIA salvato nello storico!');
+          showToast(isValidWeight ? 'Referto BIA salvato nello storico!' : 'Inserisci un peso valido maggiore di 0 per salvare nello storico.');
         }}
         onClose={() => setBiaModalData(null)}
       />

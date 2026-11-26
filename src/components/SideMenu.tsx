@@ -16,6 +16,7 @@ interface SideMenuProps {
   onSetBodyGoal: (goal: BodyGoal) => void;
   onToggleDeload: () => void;
   onUpdateBodyMetrics: (metrics: Partial<AppState['bodyMetrics']>) => void;
+  onDeleteBodyMetricEntry: (index: number) => void;
   onUploadPdf: (file: File) => void;
   onOpenHistoryModal: () => void;
   onOpenPRModal: () => void;
@@ -42,6 +43,7 @@ export const SideMenu: React.FC<SideMenuProps> = ({
   onSetBodyGoal,
   onToggleDeload,
   onUpdateBodyMetrics,
+  onDeleteBodyMetricEntry,
   onUploadPdf,
   onOpenHistoryModal,
   onOpenPRModal,
@@ -140,9 +142,19 @@ export const SideMenu: React.FC<SideMenuProps> = ({
   const todayStr = getTodayStr();
 
   // BMI Calculation
-  const w = parseFloat(String(state.bodyMetrics.weight)) || 0;
-  const h = parseFloat(String(state.bodyMetrics.height)) || 0;
+  const w = parseFloat(String(state.bodyMetrics.weight).replace(',', '.')) || 0;
+  const h = parseFloat(String(state.bodyMetrics.height).replace(',', '.')) || 0;
   const bmi = w > 0 && h > 0 ? (w / Math.pow(h / 100, 2)).toFixed(1) : '-';
+
+  // Valid BIA entries for SVG trend chart
+  const validBiaChartEntries = [...state.bodyMetricsHistory]
+    .map((entry) => ({
+      date: entry.date,
+      weight: parseFloat(String(entry.weight).replace(',', '.')),
+      ffm: parseFloat(String(entry.ffm).replace(',', '.'))
+    }))
+    .filter((entry) => !isNaN(entry.weight) && entry.weight > 0)
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
   // Backup reminder
   let backupBanner: React.ReactNode = null;
@@ -329,10 +341,10 @@ export const SideMenu: React.FC<SideMenuProps> = ({
                     <div className="bg-zinc-950 border border-zinc-800 p-2.5 rounded-xl">
                       <span className="text-[11px] text-zinc-400 font-bold uppercase block mb-0.5">Peso (kg)</span>
                       <input
-                        type="number"
-                        step="0.1"
+                        type="text"
+                        inputMode="decimal"
                         value={state.bodyMetrics.weight}
-                        onChange={(e) => onUpdateBodyMetrics({ weight: e.target.value })}
+                        onChange={(e) => onUpdateBodyMetrics({ weight: e.target.value.replace(',', '.') })}
                         placeholder="kg"
                         aria-label="Peso corporeo in kg"
                         className="bg-transparent text-white font-bold w-full outline-none text-base min-h-11"
@@ -341,9 +353,10 @@ export const SideMenu: React.FC<SideMenuProps> = ({
                     <div className="bg-zinc-950 border border-zinc-800 p-2.5 rounded-xl">
                       <span className="text-[11px] text-zinc-400 font-bold uppercase block mb-0.5">Alt. (cm)</span>
                       <input
-                        type="number"
+                        type="text"
+                        inputMode="decimal"
                         value={state.bodyMetrics.height}
-                        onChange={(e) => onUpdateBodyMetrics({ height: e.target.value })}
+                        onChange={(e) => onUpdateBodyMetrics({ height: e.target.value.replace(',', '.') })}
                         placeholder="cm"
                         aria-label="Altezza in cm"
                         className="bg-transparent text-white font-bold w-full outline-none text-base min-h-11"
@@ -352,10 +365,10 @@ export const SideMenu: React.FC<SideMenuProps> = ({
                     <div className="bg-zinc-950 border border-zinc-800 p-2.5 rounded-xl">
                       <span className="text-[11px] text-zinc-400 font-bold uppercase block mb-0.5">FM %</span>
                       <input
-                        type="number"
-                        step="0.1"
+                        type="text"
+                        inputMode="decimal"
                         value={state.bodyMetrics.fm}
-                        onChange={(e) => onUpdateBodyMetrics({ fm: e.target.value })}
+                        onChange={(e) => onUpdateBodyMetrics({ fm: e.target.value.replace(',', '.') })}
                         placeholder="%"
                         aria-label="Massa grassa in percentuale"
                         className="bg-transparent text-white font-bold w-full outline-none text-base min-h-11"
@@ -364,10 +377,10 @@ export const SideMenu: React.FC<SideMenuProps> = ({
                     <div className="bg-zinc-950 border border-zinc-800 p-2.5 rounded-xl">
                       <span className="text-[11px] text-zinc-400 font-bold uppercase block mb-0.5">MM kg</span>
                       <input
-                        type="number"
-                        step="0.1"
+                        type="text"
+                        inputMode="decimal"
                         value={state.bodyMetrics.ffm}
-                        onChange={(e) => onUpdateBodyMetrics({ ffm: e.target.value })}
+                        onChange={(e) => onUpdateBodyMetrics({ ffm: e.target.value.replace(',', '.') })}
                         placeholder="kg"
                         aria-label="Massa magra in kg"
                         className="bg-transparent text-white font-bold w-full outline-none text-base min-h-11"
@@ -381,53 +394,70 @@ export const SideMenu: React.FC<SideMenuProps> = ({
                   </div>
 
                   {/* GRAFICO TREND BIA - Stile Apple Health SVG Nativo */}
-                  {state.bodyMetricsHistory.length >= 2 && (
+                  {validBiaChartEntries.length >= 2 && (
                     <div className="bg-zinc-900 p-4 rounded-2xl border border-zinc-800 space-y-3 mt-3 mb-1">
                       <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-wider text-zinc-400">
                         <span className="flex items-center gap-1.5 text-emerald-400">
                           <i className="fa-solid fa-chart-line" aria-hidden="true" /> Trend Composizione Corporea
                         </span>
-                        <span>{state.bodyMetricsHistory.length} Rilevazioni</span>
+                        <span>{validBiaChartEntries.length} Rilevazioni</span>
                       </div>
 
                       {/* SVG Nativo reattivo */}
                       <div className="w-full h-36 relative">
-                        <svg className="w-full h-full overflow-visible" viewBox="0 0 300 120" aria-hidden="true">
+                        <svg className="w-full h-full overflow-hidden" viewBox="0 0 300 120" aria-hidden="true">
                           {/* Linee guida di sfondo */}
                           <line x1="0" y1="0" x2="300" y2="0" stroke="#27272a" strokeWidth="1" strokeDasharray="3" />
                           <line x1="0" y1="60" x2="300" y2="60" stroke="#27272a" strokeWidth="1" strokeDasharray="3" />
                           <line x1="0" y1="120" x2="300" y2="120" stroke="#27272a" strokeWidth="1" />
 
                           {(() => {
-                            const sorted = [...state.bodyMetricsHistory].sort(
-                              (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-                            );
-                            const weights = sorted.map(h => parseFloat(String(h.weight)) || 0).filter(w => w > 0);
-                            const ffms = sorted.map(h => parseFloat(String(h.ffm)) || 0).filter(f => f > 0);
-                            
-                            if (weights.length < 2) return null;
+                            const weights = validBiaChartEntries.map(h => h.weight);
+                            const ffmEntries = validBiaChartEntries
+                              .map((h, i) => ({ i, ffm: h.ffm }))
+                              .filter(item => !isNaN(item.ffm) && item.ffm > 0);
+                            const ffms = ffmEntries.map(item => item.ffm);
 
-                            const minW = Math.min(...weights, ...(ffms.length > 0 ? ffms : weights)) - 3;
-                            const maxW = Math.max(...weights, ...(ffms.length > 0 ? ffms : weights)) + 3;
+                            const allValues = ffms.length > 0 ? [...weights, ...ffms] : weights;
+                            const minW = Math.min(...allValues) - 3;
+                            const maxW = Math.max(...allValues) + 3;
                             const rangeW = maxW - minW || 1;
+                            const clampY = (y: number) => Math.max(8, Math.min(112, y));
 
-                            const getPoints = (key: 'weight' | 'ffm') => 
-                              sorted.map((h, i) => {
-                                const val = parseFloat(String(h[key])) || 0;
-                                const x = (i / (sorted.length - 1)) * 280 + 10;
-                                const y = 110 - ((val - minW) / rangeW) * 100;
+                            const weightPoints = validBiaChartEntries
+                              .map((h, i) => {
+                                const x = (i / (validBiaChartEntries.length - 1)) * 280 + 10;
+                                const y = clampY(110 - ((h.weight - minW) / rangeW) * 100);
                                 return `${x},${y}`;
-                              }).join(' ');
+                              })
+                              .join(' ');
 
-                            const weightPoints = getPoints('weight');
-                            const ffmPoints = getPoints('ffm');
+                            const ffmPoints = ffmEntries.length >= 2
+                              ? ffmEntries
+                                  .map((item) => {
+                                    const x = (item.i / (validBiaChartEntries.length - 1)) * 280 + 10;
+                                    const y = clampY(110 - ((item.ffm - minW) / rangeW) * 100);
+                                    return `${x},${y}`;
+                                  })
+                                  .join(' ')
+                              : '';
 
                             return (
                               <>
                                 {/* Linea Peso Totale (Grigio/Blu neutro) */}
-                                <polyline fill="none" stroke="#71717a" strokeWidth="2.5" strokeLinecap="round" points={weightPoints} />
+                                <polyline fill="none" stroke="#71717a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={weightPoints} />
                                 {/* Linea Massa Magra FFM (Verde Apple) */}
-                                <polyline fill="none" stroke="#10b981" strokeWidth="3" strokeLinecap="round" points={ffmPoints} />
+                                {ffmPoints && (
+                                  <polyline fill="none" stroke="#10b981" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={ffmPoints} />
+                                )}
+                                {ffmEntries.length === 1 && (
+                                  <circle
+                                    cx={(ffmEntries[0].i / (validBiaChartEntries.length - 1)) * 280 + 10}
+                                    cy={clampY(110 - ((ffmEntries[0].ffm - minW) / rangeW) * 100)}
+                                    r="3.5"
+                                    fill="#10b981"
+                                  />
+                                )}
                               </>
                             );
                           })()}
@@ -467,27 +497,50 @@ export const SideMenu: React.FC<SideMenuProps> = ({
                         ) : (
                           state.bodyMetricsHistory.map((hEntry, hIdx) => {
                             const prev = hIdx < state.bodyMetricsHistory.length - 1 ? state.bodyMetricsHistory[hIdx + 1] : null;
-                            const curW = parseFloat(String(hEntry.weight));
-                            const prevW = prev ? parseFloat(String(prev.weight)) : NaN;
-                            const diffW = !isNaN(curW) && !isNaN(prevW) ? (curW - prevW).toFixed(1) : null;
+                            const curW = parseFloat(String(hEntry.weight).replace(',', '.'));
+                            const prevW = prev ? parseFloat(String(prev.weight).replace(',', '.')) : NaN;
+                            const diffW = !isNaN(curW) && curW > 0 && !isNaN(prevW) && prevW > 0 ? (curW - prevW).toFixed(1) : null;
 
                             return (
-                              <div key={hIdx} className="flex justify-between items-center py-1.5 border-b border-zinc-900 last:border-0 text-xs">
-                                <span className="font-bold text-zinc-300 text-[11px]">{hEntry.date}</span>
-                                <div className="text-right text-[11px] space-x-2">
-                                  {hEntry.weight && (
-                                    <span className="text-white">
-                                      {hEntry.weight}kg{' '}
-                                      {diffW && (
-                                        <span className={parseFloat(diffW) > 0 ? 'text-amber-400' : 'text-emerald-400'}>
-                                          ({parseFloat(diffW) > 0 ? `+${diffW}` : diffW})
-                                        </span>
-                                      )}
-                                    </span>
-                                  )}
-                                  {hEntry.fm && <span className="text-zinc-300">FM: {hEntry.fm}%</span>}
-                                  {hEntry.ffm && <span className="text-emerald-400">MM: {hEntry.ffm}kg</span>}
+                              <div
+                                key={`${hEntry.date}-${hEntry.createdAt ?? hIdx}`}
+                                className="flex items-center justify-between gap-2 py-2 border-b border-zinc-900 last:border-0 text-xs"
+                              >
+                                <div className="min-w-0 flex-1 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
+                                  <span className="font-bold text-zinc-300 text-[11px] whitespace-nowrap shrink-0 tabular-nums">
+                                    {hEntry.date}
+                                  </span>
+                                  <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[11px] min-w-0">
+                                    {hEntry.weight !== '' && hEntry.weight !== undefined && (
+                                      <span className="text-white font-semibold whitespace-nowrap">
+                                        {hEntry.weight}kg
+                                        {diffW && (
+                                          <span className={`ml-1 ${parseFloat(diffW) > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                                            ({parseFloat(diffW) > 0 ? `+${diffW}` : diffW})
+                                          </span>
+                                        )}
+                                      </span>
+                                    )}
+                                    {hEntry.fm !== '' && hEntry.fm !== undefined && (
+                                      <span className="text-zinc-300 whitespace-nowrap">FM: {hEntry.fm}%</span>
+                                    )}
+                                    {hEntry.ffm !== '' && hEntry.ffm !== undefined && (
+                                      <span className="text-emerald-400 whitespace-nowrap">MM: {hEntry.ffm}kg</span>
+                                    )}
+                                  </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (window.confirm('Eliminare questa rilevazione BIA?')) {
+                                      onDeleteBodyMetricEntry(hIdx);
+                                    }
+                                  }}
+                                  aria-label={`Elimina rilevazione BIA del ${hEntry.date}`}
+                                  className="w-11 h-11 min-w-11 min-h-11 -my-1 -mr-1.5 shrink-0 flex items-center justify-center rounded-xl text-zinc-400 hover:text-rose-400 hover:bg-rose-950/30 active:text-rose-400 active:bg-rose-950/40 transition-colors outline-none"
+                                >
+                                  <i className="fa-solid fa-xmark text-xs" aria-hidden="true" />
+                                </button>
                               </div>
                             );
                           })
